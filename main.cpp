@@ -3,6 +3,7 @@
 #include <string>
 #include <sstream>
 #include <iomanip>
+#include <queue>
 #include <deque>
 #include <algorithm>
 using namespace std;
@@ -168,127 +169,203 @@ void runSPNSRTHRRN(const Policy &policy, const vector<Process> &processes,
 }
 
 // Algorithms 6 and 7: FB-1 and FB-2i.
+
 void runFeedback(const Policy &policy, const vector<Process> &processes,
                  Result &result, int endTime) {
     int n = (int)processes.size();
+
     vector<int> remaining(n);
-    vector<int> usedBefore(n, 0);
-    vector<deque<int> > queues(64);
     vector<bool> arrived(n, false);
+
+    // Smaller level means higher priority.
+    // If levels are equal, smaller process index comes first.
+    priority_queue<pair<int, int>,
+                   vector<pair<int, int>>,
+                   greater<pair<int, int>>> pq;
+
+    for (int i = 0; i < n; i++) {
+        remaining[i] = processes[i].service;
+    }
+
+    // Add all processes whose arrival time is <= limit.
+    auto addArrivals = [&](int limit) {
+        for (int i = 0; i < n; i++) {
+            if (!arrived[i] && processes[i].arrival <= limit) {
+                pq.push(make_pair(0, i));
+                arrived[i] = true;
+            }
+        }
+    };
+
+    int time = 0;
+    addArrivals(0);
+
+    while (time < endTime) {
+
+        // CPU is idle.
+        if (pq.empty()) {
+            markWaiting(result, processes, remaining, time, -1);
+            time++;
+            addArrivals(time);
+            continue;
+        }
+
+        // Select the highest-priority process.
+        int currentLevel = pq.top().first;
+        int running = pq.top().second;
+        pq.pop();
+
+        // Add processes arriving by the next time instant.
+        addArrivals(time + 1);
+
+        // FB-1: Quantum is always 1.
+        // FB-2i: Quantum is 2^currentLevel.
+        int quantum = 1;
+
+        if (policy.id == 7) {
+            if (currentLevel >= 20) {
+                quantum = endTime;
+            } else {
+                quantum = 1 << currentLevel;
+            }
+        }
+
+        int executed = 0;
+
+        while (executed < quantum &&
+               time < endTime &&
+               remaining[running] > 0) {
+
+            markWaiting(result, processes, remaining, time, running);
+
+            result.timeline[running][time] = '*';
+
+            remaining[running]--;
+            time++;
+            executed++;
+        }
+
+        // Process finished.
+        if (remaining[running] == 0) {
+            result.finish[running] = time;
+        }
+        else {
+            // If another process is waiting, demote current process.
+            // Otherwise, keep it at the same level.
+            if (!pq.empty()) {
+                currentLevel++;
+            }
+
+            pq.push(make_pair(currentLevel, running));
+        }
+
+        // FB-2i may have allowed other processes to arrive
+        // while the current process was using its quantum.
+        addArrivals(time);
+    }
+}
+
+
+// Algorithm 8: Aging.
+void runAging(const Policy &policy, const vector<Process> &processes,
+              Result &result, int endTime) {
+    int n = (int)processes.size();
+
+    vector<int> priority(n);
+    vector<bool> arrived(n, false);
+    deque<int> ready;
+
     int running = -1;
-    int currentLevel = 0;
-    int usedQuantum = 0;
-    int time, i;
+    int time = 0;
+    int i;
 
-    for (i = 0; i < n; i++) remaining[i] = processes[i].service;
+    // Initialize every process with its original priority.
+    for (i = 0; i < n; i++) {
+        priority[i] = processes[i].priority;
+    }
 
-    for (time = 0; time < endTime; time++) {
-        // Every new process starts in the highest-priority queue.
+    int quantum = policy.parameter;
+    if (quantum <= 0) quantum = 1;
+
+    while (time < endTime) {
+
+        // Add newly arrived processes to the ready queue.
         for (i = 0; i < n; i++) {
             if (!arrived[i] && processes[i].arrival <= time) {
-                queues[0].push_back(i);
+                ready.push_back(i);
                 arrived[i] = true;
             }
         }
 
-        // Find the first non-empty queue (the highest priority queue).
-        int highestQueue = -1;
-        for (i = 0; i < (int)queues.size(); i++) {
-            if (!queues[i].empty()) {
-                highestQueue = i;
-                break;
+        // Reset the previous running process to its initial priority.
+        if (running != -1) {
+            priority[running] = processes[running].priority;
+        }
+
+        // Increase the priority of every ready process.
+        for (deque<int>::iterator it = ready.begin();
+             it != ready.end(); ++it) {
+            priority[*it]++;
+        }
+
+        // Find the highest priority in the ready queue.
+        int best = -1;
+        int bestPriority = -1000000000;
+
+        for (deque<int>::iterator it = ready.begin();
+             it != ready.end(); ++it) {
+            if (priority[*it] > bestPriority) {
+                bestPriority = priority[*it];
+                best = *it;
             }
         }
 
-        // A process in a lower queue is interrupted by a higher queue.
-        if (running != -1 && highestQueue != -1 && highestQueue < currentLevel) {
-            queues[currentLevel].push_front(running);
-            running = -1;
+        // The current process also competes with ready processes.
+        // On equal priority, a ready process gets the CPU (Round Robin).
+        if (running != -1 && priority[running] > bestPriority) {
+            best = running;
         }
 
-        // Select a process if the CPU is free.
-        if (running == -1) {
-            for (i = 0; i < (int)queues.size(); i++) {
-                if (!queues[i].empty()) {
-                    running = queues[i].front();
-                    queues[i].pop_front();
-                    currentLevel = i;
-                    usedQuantum = usedBefore[running];
+        // If a ready process is selected, remove it from the queue.
+        if (best != -1 && best != running) {
+            for (deque<int>::iterator it = ready.begin();
+                 it != ready.end(); ++it) {
+                if (*it == best) {
+                    ready.erase(it);
                     break;
                 }
             }
-        }
 
-        markWaiting(result, processes, remaining, time, running);
-
-        if (running != -1) {
-            result.timeline[running][time] = '*';
-            remaining[running]--;
-            usedQuantum++;
-            usedBefore[running] = usedQuantum;
-
-            if (remaining[running] == 0) {
-                result.finish[running] = time + 1;
-                usedBefore[running] = 0;
-                running = -1;
-                usedQuantum = 0;
-            } else {
-                int quantum = 1;
-                if (policy.id == 7) {
-                    // FB-2i uses 1, 2, 4, 8, ... time units.
-                    for (i = 0; i < currentLevel && i < 20; i++) quantum = quantum * 2;
-                }
-
-                if (usedQuantum == quantum) {
-                    int nextQueue = currentLevel + 1;
-                    if (nextQueue > 63) nextQueue = 63;
-                    queues[nextQueue].push_back(running);
-                    usedBefore[running] = 0;
-                    running = -1;
-                    usedQuantum = 0;
-                }
-            }
-        }
-    }
-}
-
-// Algorithm 8: Aging.
-void runAging(const vector<Process> &processes, Result &result, int endTime) {
-    int n = (int)processes.size();
-    vector<int> priority(n);
-    vector<int> remaining(n, endTime + 1);
-    int running = -1;
-    int time;
-    int i;
-
-    for (i = 0; i < n; i++) priority[i] = processes[i].priority;
-
-    for (time = 0; time < endTime; time++) {
-        // The previous running process returns to its original priority.
-        if (running != -1) priority[running] = processes[running].priority;
-
-        // Increase the priority of every ready process except the current one.
-        for (i = 0; i < n; i++) {
-            if (processes[i].arrival <= time && i != running) priority[i]++;
-        }
-
-        // Choose the eligible process with the highest priority.
-        int best = -1;
-        for (i = 0; i < n; i++) {
-            if (processes[i].arrival <= time) {
-                if (best == -1 || priority[i] > priority[best]) best = i;
+            // The previous running process returns to the ready queue.
+            if (running != -1) {
+                ready.push_back(running);
             }
         }
 
         running = best;
-        for (i = 0; i < n; i++) {
-            if (processes[i].arrival <= time && i != running) {
-                result.timeline[i][time] = '.';
-            }
+
+        // Execute the selected process for one quantum.
+        int runUntil = time + quantum;
+        if (runUntil > endTime) {
+            runUntil = endTime;
         }
-        if (running != -1) result.timeline[running][time] = '*';
+
+        while (time < runUntil) {
+            for (i = 0; i < n; i++) {
+                if (processes[i].arrival <= time && i != running) {
+                    result.timeline[i][time] = '.';
+                }
+            }
+
+            if (running != -1) {
+                result.timeline[running][time] = '*';
+            }
+
+            time++;
+        }
     }
 }
+
 
 // Run the selected algorithm and return its timeline and finish times.
 Result simulate(const Policy &policy, const vector<Process> &processes, int endTime) {
@@ -304,7 +381,7 @@ Result simulate(const Policy &policy, const vector<Process> &processes, int endT
     } else if (policy.id == 6 || policy.id == 7) {
         runFeedback(policy, processes, result, endTime);
     } else if (policy.id == 8) {
-        runAging(processes, result, endTime);
+    runAging(policy, processes, result, endTime);
     }
     return result;
 }
