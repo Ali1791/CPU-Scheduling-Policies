@@ -3,6 +3,7 @@
 #include <string>
 #include <sstream>
 #include <iomanip>
+#include <queue>
 
 using namespace std;
 
@@ -30,8 +31,9 @@ int quantum;
 // Store the result of one scheduling algorithm
 struct Result 
 {
-vector<vector<char>> timeline;
-vector<Process> processes;
+    string algorithmName;
+    vector<vector<char>> timeline;
+    vector<Process> processes;
 };
 
 // Read the algorithms from the input
@@ -100,71 +102,66 @@ void FCFS(Result& result, int lastInstant)
     int currentTime = 0;
     int finished = 0;
 
-    vector<bool> completed(n, false);
+    queue<int> ready;
+    vector<bool> added(n, false);// if processes are not sorted
 
     while (finished < n)
     {
-        int selected = -1;
-
-        // Find the first process that arrived
+        // Add arrived processes
         for (int i = 0; i < n; i++)
         {
-            if (completed[i] == false &&
-                result.processes[i].arrival <= currentTime)
+            if (added[i] == false && result.processes[i].arrival <= currentTime)
             {
-                if (selected == -1)
-                {
-                    selected = i;
-                }
-                else if (result.processes[i].arrival <
-                         result.processes[selected].arrival)
-                {
-                    selected = i;
-                }
+                ready.push(i);
+                added[i] = true;
             }
         }
 
-        // If no process is ready, increase time
-        if (selected == -1)
+        // If no process is ready
+        if (ready.empty())
         {
             currentTime++;
+            continue;
         }
-        else
+
+        // Get the first process
+        int selected = ready.front();
+        ready.pop();
+
+        int finish = currentTime +result.processes[selected].service;
+
+        // Run the process
+        for (int t = currentTime; t < finish && t <= lastInstant; t++)
         {
-            // Run the process
-            int finish = currentTime + result.processes[selected].service;
-
-            for (int t = currentTime; t < finish && t < lastInstant; t++)
+            result.timeline[selected][t] = '*';
+            for (int i = 0; i < n; i++)
             {
-                result.timeline[selected][t] = '*';
-
-                for (int i = 0; i < n; i++)
+                if (i != selected &&added[i] && result.processes[i].arrival <= t && result.processes[i].finish == 0)
                 {
-                    if (i != selected &&
-                        completed[i] == false &&
-                        result.processes[i].arrival <= t)
-                    {
-                        result.timeline[i][t] = '.';
-                    }
+                    result.timeline[i][t] = '.';
                 }
             }
 
-            // Save results
-            result.processes[selected].finish = finish;
-            result.processes[selected].remaining = 0;
-
-            result.processes[selected].turnaround =
-                finish - result.processes[selected].arrival;
-
-            result.processes[selected].normTurn =
-                (double)result.processes[selected].turnaround /
-                result.processes[selected].service;
-
-            completed[selected] = true;
-            finished++;
-
-            currentTime = finish;
+            // Add processes that arrive during execution
+            for (int i = 0; i < n; i++)
+            {
+                if (added[i] == false &&result.processes[i].arrival <= t + 1)
+                {
+                    ready.push(i);
+                    added[i] = true;
+                }
+            }
         }
+        // Save results
+        result.processes[selected].finish = finish;
+        result.processes[selected].remaining = 0;
+
+        result.processes[selected].turnaround =finish - result.processes[selected].arrival;
+
+        result.processes[selected].normTurn =(double)result.processes[selected].turnaround /result.processes[selected].service;
+
+        finished++;
+        currentTime = finish;
     }
 }
 
@@ -178,49 +175,178 @@ void Aging(Result& result, int quantum, int lastInstant);
 Result runAlgorithm(vector<Process> processes, Algorithm algorithm, int lastInstant)
 {
     Result result;
-
     result.processes = processes;
-    result.timeline.resize(processes.size(), vector<char>(lastInstant, ' '));
+    // Set algorithm name
+    switch (algorithm.id)
+    {
+        case 1:
+            result.algorithmName = "FCFS";
+            break;
+
+        case 2:
+            result.algorithmName = "RR-" + to_string(algorithm.quantum);
+            break;
+
+        case 3:
+            result.algorithmName = "SPN";
+            break;
+
+        case 4:
+            result.algorithmName = "SRT";
+            break;
+
+        case 5:
+            result.algorithmName = "HRRN";
+            break;
+
+        case 6:
+            result.algorithmName = "FB-1";
+            break;
+
+        case 7:
+            result.algorithmName = "FB-2i";
+            break;
+
+        case 8:
+            result.algorithmName = "Aging";
+            break;
+    }
+result.timeline.resize(processes.size(), vector<char>(lastInstant + 1, ' '));
 
     switch (algorithm.id)
     {
         case 1:
             FCFS(result, lastInstant);
             break;
-        case 2:
-            RR(result, algorithm.quantum, lastInstant);
-            break;
-        case 3:
-        case 5:
-            SPN_HRRN(result, algorithm.id, lastInstant);
-            break;
-        case 4:
-            SRT(result, lastInstant);
-            break;
-        case 6:
-        case 7:
-            FB(result, algorithm.id, lastInstant);
-            break;
 
-        case 8:
-            Aging(result, algorithm.quantum, lastInstant);
-            break;
+        // case 2:
+        //     RR(result, algorithm.quantum, lastInstant);
+        //     break;
+
+        // case 3:
+        // case 5:
+        //     SPN_HRRN(result, algorithm.id, lastInstant);
+        //     break;
+
+        // case 4:
+        //     SRT(result, lastInstant);
+        //     break;
+
+        // case 6:
+        // case 7:
+        //     FB(result, algorithm.id, lastInstant);
+        //     break;
+
+        // case 8:
+        //     Aging(result, algorithm.quantum, lastInstant);
+        //     break;
     }
+
     return result;
 }
-
 // Print trace output
-void printTrace(Result result, int lastInstant) {
+void printTrace(Result result, int lastInstant)
+{
+    int n = result.processes.size();
 
-    // We will implement the required output format here
+    // Print algorithm name
+    cout << left << setw(6) << result.algorithmName;
 
+    // Print time
+    for (int t = 0; t <= lastInstant; t++)
+    {
+        cout << t % 10 << " ";
+    }
+    cout << endl;
+    // Print separator
+    cout << string(6 + 2 * (lastInstant + 1), '-') << endl;
+
+    // Print processes
+    for (int i = 0; i < n; i++)
+    {
+        cout << left << setw(6) << result.processes[i].name;
+        for (int t = 0; t <= lastInstant; t++)
+        {
+            cout << "|" << result.timeline[i][t];
+        }
+        cout << endl;    
+    }
+    // Print separator
+    cout << string(6 + 2 * (lastInstant + 1), '-') << endl;
+    cout << endl;
 }
 
+
 // Print statistics output
-void printStats(Result result) {
+void printStats(Result result)
+{
+    int n = result.processes.size();
 
-    // We will implement the required output format here
+    double meanTurnaround = 0;
+    double meanNormTurn = 0;
 
+    // Print algorithm name
+    cout << result.algorithmName << endl;
+
+    // Print process names
+    cout << left << setw(11) << "Process" << "|";
+
+    for (int i = 0; i < n; i++)
+    {
+        cout << "  " << result.processes[i].name << "  |";
+    }
+
+    cout << endl;
+
+    // Print arrival times
+    cout << left << setw(11) << "Arrival" << "|";
+
+    for (int i = 0; i < n; i++)
+    {
+        cout << "  " << setw(2) << result.processes[i].arrival << " |";
+    }
+
+    cout << endl;
+
+    // Print service times
+    cout << left << setw(11) << "Service" << "|";
+
+    for (int i = 0; i < n; i++)
+    {
+        cout << "  " << setw(2) << result.processes[i].service << " |";
+    }
+
+    cout << " Mean|" << endl;
+
+    // Print finish times
+    cout << left << setw(11) << "Finish" << "|";
+
+    for (int i = 0; i < n; i++)
+    {
+    cout << right << setw(3) << result.processes[i].finish << "  |";
+    }
+
+    cout << "-----|" << endl;
+
+    // Print turnaround times
+    cout << left << setw(11) << "Turnaround" << "|";
+
+    for (int i = 0; i < n; i++)
+    {   
+        cout << right << setw(3) << result.processes[i].turnaround << "  |";
+        meanTurnaround += result.processes[i].turnaround;
+    }
+    cout << right << setw(5) << fixed << setprecision(2)<< meanTurnaround / n << "|" << endl;
+    
+    // Print normalized turnaround
+    cout << left << setw(11) << "NormTurn" << "|";
+    for (int i = 0; i < n; i++)
+    {
+        cout << " " << fixed << setprecision(2)<< setw(4) << result.processes[i].normTurn << "|";
+        meanNormTurn += result.processes[i].normTurn;
+    }
+    cout << " " << fixed << setprecision(2)<< setw(4) << meanNormTurn / n << "|" << endl;
+    cout << endl;
 }
 
 
@@ -245,7 +371,7 @@ int main() {
     vector<Process> processes = readProcesses(n);
 
     // Run every selected algorithm
-    for (int i = 0; i < algorithms.size(); i++) 
+    for (size_t i = 0; i < algorithms.size(); i++)// warning
     {
         Result result = runAlgorithm(processes,algorithms[i],lastInstant);
         if (mode == "trace")
