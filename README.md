@@ -1,32 +1,76 @@
-# CC373 - Operating Systems Lab 6
+# CPU Scheduling Policies - Lab 6
 
-## Files
-- `main.cpp`: C++ implementation of the eight CPU scheduling policies.
-- `Makefile`: builds the required executable named `lab6`.
+## Description
 
-## Compile
-Run in this directory:
+This project implements and simulates eight CPU scheduling algorithms:
+
+1. First Come First Serve (FCFS)
+2. Round Robin (RR)
+3. Shortest Process Next (SPN)
+4. Shortest Remaining Time (SRT)
+5. Highest Response Ratio Next (HRRN)
+6. Feedback (FB-1)
+7. Feedback (FB-2i)
+8. Aging
+
+The program supports two output modes:
+
+- **Trace:** Displays the execution timeline of each process.
+- **Stats:** Displays scheduling statistics for each process.
+
+## Requirements
+
+- C++ compiler (g++)
+- GNU Make
+- C++17 support
+
+## Compilation
+
+Open a terminal in the project directory and run:
 
 ```bash
 make
 ```
 
-## Run
-The program reads its input from standard input. For example:
+This compiles `main-hand.cpp` and generates an executable named `lab6`.
+
+To remove the generated executable:
+
+```bash
+make clean
+```
+
+## Running the Program
+
+The program reads its input from standard input.
+
+To run it using an input file:
+
+```bash
+./lab6 < input.txt
+```
+
+The first input line specifies the output mode (`trace` or `stats`).
+
+The second line specifies the scheduling algorithms and their parameters.
+
+The third line specifies the last simulation instant.
+
+The fourth line specifies the number of processes.
+
+The remaining lines contain the process information.
+
+## Example
 
 ```bash
 ./lab6 < 01a-input.txt
 ```
 
-Or:
+## Output
 
-```bash
-cat 01a-input.txt | ./lab6
-```
+- Trace mode displays `*` for the process running on the CPU and `.` for a process waiting in the ready queue.
+- Stats mode displays scheduling statistics.
 
-The first input line selects `trace` or `stats`. The program supports FCFS, RR, SPN, SRT, HRRN, FB-1, FB-2i, and Aging.
+## Authors
 
-## Clean
-```bash
-make clean
-```
+Student IDs: 9676, 9684
