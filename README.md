@@ -1,4 +1,4 @@
-ر# Lab 6 - CPU Scheduling
+# Lab 6 - CPU Scheduling
 
 This project implements the following CPU scheduling algorithms:
 
