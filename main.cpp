@@ -1,557 +1,837 @@
+
 #include <iostream>
 #include <vector>
 #include <string>
 #include <sstream>
 #include <iomanip>
 #include <queue>
-#include <deque>
 #include <algorithm>
+
 using namespace std;
 
-// Information about one process.
-struct Process {
+// Store information about each process
+struct Process
+{
     char name;
     int arrival;
     int service;
     int priority;
+
+    int remaining;
+    int finish;
+    int turnaround;
+    double normTurn;
 };
 
-// One scheduling policy, with its parameter if it has one.
-struct Policy {
+// Store algorithm number and its quantum
+struct Algorithm
+{
     int id;
-    int parameter;
+    int quantum;
 };
 
-// The result of running one scheduling policy.
-struct Result {
-    vector<vector<char> > timeline;
-    vector<int> finish;
+// Store the result of one scheduling algorithm
+struct Result
+{
+    string algorithmName;
+    vector<vector<char>> timeline;
+    vector<Process> processes;
 };
 
-// Remove spaces from the beginning and end of a string.
-string trim(string text) {
-    while (!text.empty() && (text[0] == ' ' || text[0] == '\t')) {
-        text.erase(0, 1);
+// Read the algorithms from the input
+vector<Algorithm> readAlgorithms(string line)
+{
+    vector<Algorithm> algorithms;
+    stringstream ss(line);
+    string part;
+
+    while (getline(ss, part, ','))
+    {
+        Algorithm a;
+        stringstream temp(part);
+        string id, quantum;
+
+        getline(temp, id, '-');
+        a.id = stoi(id);
+
+        if (getline(temp, quantum, '-'))
+            a.quantum = stoi(quantum);
+        else
+            a.quantum = 0;
+
+        algorithms.push_back(a);
     }
-    while (!text.empty() && (text[text.size() - 1] == ' ' || text[text.size() - 1] == '\t' || text[text.size() - 1] == '\r')) {
-        text.erase(text.size() - 1, 1);
-    }
-    return text;
+
+    return algorithms;
 }
 
-// Mark the processes that are ready but are not running.
-void markWaiting(Result &result, const vector<Process> &processes,
-                 const vector<int> &remaining, int time, int running) {
-    int i;
-    for (i = 0; i < (int)processes.size(); i++) {
-        if (processes[i].arrival <= time && remaining[i] > 0 && i != running) {
-            result.timeline[i][time] = '.';
-        }
+// Read all processes
+vector<Process> readProcesses(int n)
+{
+    vector<Process> processes;
+
+    for (int i = 0; i < n; i++)
+    {
+        string line;
+        getline(cin, line);
+
+        stringstream ss(line);
+        string part;
+        Process p;
+
+        getline(ss, part, ',');
+        p.name = part[0];
+
+        getline(ss, part, ',');
+        p.arrival = stoi(part);
+
+        getline(ss, part, ',');
+        p.service = stoi(part);
+        p.priority = p.service;
+
+        p.remaining = p.service;
+        p.finish = 0;
+        p.turnaround = 0;
+        p.normTurn = 0;
+
+        processes.push_back(p);
     }
+
+    return processes;
 }
 
-// Algorithms 1 and 2: FCFS and Round Robin.
-void runFCFSandRR(const Policy &policy, const vector<Process> &processes,
-                  Result &result, int endTime) {
-    int n = (int)processes.size();
-    vector<int> remaining(n);
-    vector<bool> arrived(n, false);
-    deque<int> ready;
-    int time = 0;
-    int running = -1;
-    int quantumUsed = 0;
-    int waitingToReturn = -1;
-    int i;
+// FCFS Algorithm
+void FCFS(Result& result, int lastInstant)
+{
+    int n = result.processes.size();
+    int currentTime = 0;
+    int finished = 0;
 
-    for (i = 0; i < n; i++) remaining[i] = processes[i].service;
+    queue<int> ready;
+    vector<bool> added(n, false);
 
-    while (time < endTime) {
-        // Add newly arrived processes to the ready queue.
-        for (i = 0; i < n; i++) {
-            if (!arrived[i] && processes[i].arrival <= time) {
-                ready.push_back(i);
-                arrived[i] = true;
+    while (finished < n)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            if (added[i] == false &&
+                result.processes[i].arrival <= currentTime)
+            {
+                ready.push(i);
+                added[i] = true;
             }
         }
 
-        // Put a process back after its Round Robin turn ends.
-        if (waitingToReturn != -1) {
-            ready.push_back(waitingToReturn);
-            waitingToReturn = -1;
-        }
-
-        // If the CPU is free, take the first process from the queue.
-        if (running == -1 && !ready.empty()) {
-            running = ready.front();
-            ready.pop_front();
-            quantumUsed = 0;
-        }
-
-        markWaiting(result, processes, remaining, time, running);
-
-        if (running != -1) {
-            result.timeline[running][time] = '*';
-            remaining[running]--;
-            quantumUsed++;
-
-            if (remaining[running] == 0) {
-                result.finish[running] = time + 1;
-                running = -1;
-            } else if (policy.id == 2 && quantumUsed == policy.parameter) {
-                waitingToReturn = running;
-                running = -1;
-            }
-        }
-        time++;
-    }
-}
-
-// Algorithms 3, 4 and 5: SPN, SRT and HRRN.
-void runSPNSRTHRRN(const Policy &policy, const vector<Process> &processes,
-                   Result &result, int endTime) {
-    int n = (int)processes.size();
-    vector<int> remaining(n);
-    int running = -1;
-    int time, i;
-
-    for (i = 0; i < n; i++) remaining[i] = processes[i].service;
-
-    for (time = 0; time < endTime; time++) {
-        // SPN and HRRN keep the current process until it finishes.
-        // SRT chooses again every time unit.
-        if (running == -1 || policy.id == 4) {
-            int best = -1;
-            double bestValue = 0;
-
-            for (i = 0; i < n; i++) {
-                if (processes[i].arrival <= time && remaining[i] > 0) {
-                    double value = 0;
-
-                    if (policy.id == 3) {
-                        // SPN: choose the shortest original service time.
-                        value = processes[i].service;
-                        if (best == -1 || value < bestValue) {
-                            best = i;
-                            bestValue = value;
-                        }
-                    } else if (policy.id == 4) {
-                        // SRT: choose the shortest remaining service time.
-                        value = remaining[i];
-                        if (best == -1 || value < bestValue) {
-                            best = i;
-                            bestValue = value;
-                        }
-                    } else {
-                        // HRRN: choose the highest response ratio.
-                        value = (double)(time - processes[i].arrival + processes[i].service)
-                                / processes[i].service;
-                        if (best == -1 || value > bestValue) {
-                            best = i;
-                            bestValue = value;
-                        }
-                    }
-                }
-            }
-            running = best;
-        }
-
-        markWaiting(result, processes, remaining, time, running);
-
-        if (running != -1) {
-            result.timeline[running][time] = '*';
-            remaining[running]--;
-            if (remaining[running] == 0) {
-                result.finish[running] = time + 1;
-                running = -1;
-            }
-        }
-    }
-}
-
-// Algorithms 6 and 7: FB-1 and FB-2i.
-
-void runFeedback(const Policy &policy, const vector<Process> &processes,
-                 Result &result, int endTime) {
-    int n = (int)processes.size();
-
-    vector<int> remaining(n);
-    vector<bool> arrived(n, false);
-
-    // Smaller level means higher priority.
-    // If levels are equal, smaller process index comes first.
-    priority_queue<pair<int, int>,
-                   vector<pair<int, int>>,
-                   greater<pair<int, int>>> pq;
-
-    for (int i = 0; i < n; i++) {
-        remaining[i] = processes[i].service;
-    }
-
-    // Add all processes whose arrival time is <= limit.
-    auto addArrivals = [&](int limit) {
-        for (int i = 0; i < n; i++) {
-            if (!arrived[i] && processes[i].arrival <= limit) {
-                pq.push(make_pair(0, i));
-                arrived[i] = true;
-            }
-        }
-    };
-
-    int time = 0;
-    addArrivals(0);
-
-    while (time < endTime) {
-
-        // CPU is idle.
-        if (pq.empty()) {
-            markWaiting(result, processes, remaining, time, -1);
-            time++;
-            addArrivals(time);
+        if (ready.empty())
+        {
+            currentTime++;
             continue;
         }
 
-        // Select the highest-priority process.
-        int currentLevel = pq.top().first;
-        int running = pq.top().second;
-        pq.pop();
+        int selected = ready.front();
+        ready.pop();
 
-        // Add processes arriving by the next time instant.
-        addArrivals(time + 1);
+        int finish = currentTime + result.processes[selected].service;
 
-        // FB-1: Quantum is always 1.
-        // FB-2i: Quantum is 2^currentLevel.
-        int quantum = 1;
+        for (int t = currentTime; t < finish && t <= lastInstant; t++)
+        {
+            result.timeline[selected][t] = '*';
 
-        if (policy.id == 7) {
-            if (currentLevel >= 20) {
-                quantum = endTime;
-            } else {
-                quantum = 1 << currentLevel;
+            for (int i = 0; i < n; i++)
+            {
+                if (i != selected &&
+                    added[i] &&
+                    result.processes[i].arrival <= t &&
+                    result.processes[i].finish == 0)
+                {
+                    result.timeline[i][t] = '.';
+                }
+            }
+
+            for (int i = 0; i < n; i++)
+            {
+                if (added[i] == false &&
+                    result.processes[i].arrival <= t + 1)
+                {
+                    ready.push(i);
+                    added[i] = true;
+                }
             }
         }
 
-        int executed = 0;
+        result.processes[selected].finish = finish;
+        result.processes[selected].remaining = 0;
 
-        while (executed < quantum &&
-               time < endTime &&
-               remaining[running] > 0) {
+        result.processes[selected].turnaround =
+            finish - result.processes[selected].arrival;
 
-            markWaiting(result, processes, remaining, time, running);
+        result.processes[selected].normTurn =
+            (double)result.processes[selected].turnaround /
+            result.processes[selected].service;
 
-            result.timeline[running][time] = '*';
-
-            remaining[running]--;
-            time++;
-            executed++;
-        }
-
-        // Process finished.
-        if (remaining[running] == 0) {
-            result.finish[running] = time;
-        }
-        else {
-            // If another process is waiting, demote current process.
-            // Otherwise, keep it at the same level.
-            if (!pq.empty()) {
-                currentLevel++;
-            }
-
-            pq.push(make_pair(currentLevel, running));
-        }
-
-        // FB-2i may have allowed other processes to arrive
-        // while the current process was using its quantum.
-        addArrivals(time);
+        finished++;
+        currentTime = finish;
     }
 }
 
+// Round Robin Algorithm
+void RR(Result& result, int quantum, int lastInstant)
+{
+    int n = result.processes.size();
+    int currentTime = 0;
+    int finished = 0;
 
-// Algorithm 8: Aging.
-void runAging(const Policy &policy, const vector<Process> &processes,
-              Result &result, int endTime) {
-    int n = (int)processes.size();
+    queue<int> ready;
+    vector<bool> added(n, false);
 
-    vector<int> priority(n);
-    vector<bool> arrived(n, false);
-    deque<int> ready;
+    while (finished < n)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            if (added[i] == false &&
+                result.processes[i].arrival <= currentTime)
+            {
+                ready.push(i);
+                added[i] = true;
+            }
+        }
 
-    int running = -1;
-    int time = 0;
-    int i;
+        if (ready.empty())
+        {
+            currentTime++;
+            continue;
+        }
 
-    // Initialize every process with its original priority.
-    for (i = 0; i < n; i++) {
-        priority[i] = processes[i].priority;
+        int selected = ready.front();
+        ready.pop();
+
+        int runTime = quantum;
+
+        if (result.processes[selected].remaining < quantum)
+            runTime = result.processes[selected].remaining;
+
+        for (int t = currentTime; t < currentTime + runTime; t++)
+        {
+            if (t <= lastInstant)
+                result.timeline[selected][t] = '*';
+
+            for (int i = 0; i < n; i++)
+            {
+                if (i != selected &&
+                    added[i] &&
+                    result.processes[i].remaining > 0)
+                {
+                    if (t <= lastInstant)
+                        result.timeline[i][t] = '.';
+                }
+            }
+
+            for (int i = 0; i < n; i++)
+            {
+                if (added[i] == false &&
+                    result.processes[i].arrival <= t + 1)
+                {
+                    ready.push(i);
+                    added[i] = true;
+                }
+            }
+        }
+
+        result.processes[selected].remaining -= runTime;
+        currentTime += runTime;
+
+        if (result.processes[selected].remaining == 0)
+        {
+            result.processes[selected].finish = currentTime;
+
+            result.processes[selected].turnaround =
+                currentTime - result.processes[selected].arrival;
+
+            result.processes[selected].normTurn =
+                (double)result.processes[selected].turnaround /
+                result.processes[selected].service;
+
+            finished++;
+        }
+        else
+        {
+            ready.push(selected);
+        }
     }
+}
 
-    int quantum = policy.parameter;
-    if (quantum <= 0) quantum = 1;
+// SPN and HRRN Algorithms
+void SPN_HRRN(Result& result, int algorithmId, int lastInstant)
+{
+    int n = result.processes.size();
+    int currentTime = 0;
+    int finished = 0;
 
-    while (time < endTime) {
+    while (finished < n)
+    {
+        int selected = -1;
 
-        // Add newly arrived processes to the ready queue.
-        for (i = 0; i < n; i++) {
-            if (!arrived[i] && processes[i].arrival <= time) {
-                ready.push_back(i);
-                arrived[i] = true;
+        for (int i = 0; i < n; i++)
+        {
+            if (result.processes[i].arrival <= currentTime &&
+                result.processes[i].remaining > 0)
+            {
+                if (selected == -1)
+                {
+                    selected = i;
+                }
+                else if (algorithmId == 3 &&
+                         result.processes[i].service <
+                         result.processes[selected].service)
+                {
+                    selected = i;
+                }
+                else if (algorithmId == 5)
+                {
+                    double ratio1 =
+                        (double)(currentTime -
+                        result.processes[i].arrival +
+                        result.processes[i].service) /
+                        result.processes[i].service;
+
+                    double ratio2 =
+                        (double)(currentTime -
+                        result.processes[selected].arrival +
+                        result.processes[selected].service) /
+                        result.processes[selected].service;
+
+                    if (ratio1 > ratio2)
+                        selected = i;
+                }
             }
         }
 
-        // Reset the previous running process to its initial priority.
-        if (running != -1) {
-            priority[running] = processes[running].priority;
+        if (selected == -1)
+        {
+            currentTime++;
+            continue;
         }
 
-        // Increase the priority of every ready process.
-        for (deque<int>::iterator it = ready.begin();
-             it != ready.end(); ++it) {
-            priority[*it]++;
-        }
+        int runTime = result.processes[selected].remaining;
 
-        // Find the highest priority in the ready queue.
-        int best = -1;
-        int bestPriority = -1000000000;
+        for (int t = currentTime;
+             t < currentTime + runTime && t <= lastInstant; t++)
+        {
+            result.timeline[selected][t] = '*';
 
-        for (deque<int>::iterator it = ready.begin();
-             it != ready.end(); ++it) {
-            if (priority[*it] > bestPriority) {
-                bestPriority = priority[*it];
-                best = *it;
+            for (int i = 0; i < n; i++)
+            {
+                if (i != selected &&
+                    result.processes[i].arrival <= t &&
+                    result.processes[i].remaining > 0)
+                {
+                    result.timeline[i][t] = '.';
+                }
             }
         }
 
-        // The current process also competes with ready processes.
-        // On equal priority, a ready process gets the CPU (Round Robin).
-        if (running != -1 && priority[running] > bestPriority) {
-            best = running;
+        currentTime += runTime;
+
+        result.processes[selected].remaining = 0;
+        result.processes[selected].finish = currentTime;
+
+        result.processes[selected].turnaround =
+            currentTime - result.processes[selected].arrival;
+
+        result.processes[selected].normTurn =
+            (double)result.processes[selected].turnaround /
+            result.processes[selected].service;
+
+        finished++;
+    }
+}
+
+// SRT Algorithm
+void SRT(Result& result, int lastInstant)
+{
+    int n = result.processes.size();
+    int currentTime = 0;
+    int finished = 0;
+
+    while (finished < n)
+    {
+        int selected = -1;
+
+        for (int i = 0; i < n; i++)
+        {
+            if (result.processes[i].arrival <= currentTime &&
+                result.processes[i].remaining > 0)
+            {
+                if (selected == -1 ||
+                    result.processes[i].remaining <
+                    result.processes[selected].remaining)
+                {
+                    selected = i;
+                }
+            }
         }
 
-        // If a ready process is selected, remove it from the queue.
-        if (best != -1 && best != running) {
-            for (deque<int>::iterator it = ready.begin();
-                 it != ready.end(); ++it) {
-                if (*it == best) {
-                    ready.erase(it);
+        if (selected == -1)
+        {
+            currentTime++;
+            continue;
+        }
+
+        if (currentTime <= lastInstant)
+            result.timeline[selected][currentTime] = '*';
+
+        for (int i = 0; i < n; i++)
+        {
+            if (i != selected &&
+                result.processes[i].arrival <= currentTime &&
+                result.processes[i].remaining > 0)
+            {
+                if (currentTime <= lastInstant)
+                    result.timeline[i][currentTime] = '.';
+            }
+        }
+
+        result.processes[selected].remaining--;
+        currentTime++;
+
+        if (result.processes[selected].remaining == 0)
+        {
+            result.processes[selected].finish = currentTime;
+
+            result.processes[selected].turnaround =
+                currentTime - result.processes[selected].arrival;
+
+            result.processes[selected].normTurn =
+                (double)result.processes[selected].turnaround /
+                result.processes[selected].service;
+
+            finished++;
+        }
+    }
+}
+
+// Feedback Algorithms: FB-1 and FB-2i
+
+void FB(Result& result, int algorithmId, int lastInstant)
+{
+    int n = result.processes.size();
+    int currentTime = 0;
+    int finished = 0;
+
+    // Each level has its own FIFO queue
+    vector<queue<int>> queues(lastInstant + 2);
+
+    vector<int> remaining(n);
+    vector<bool> added(n, false);
+
+    for (int i = 0; i < n; i++)
+        remaining[i] = result.processes[i].service;
+
+    while (finished < n)
+    {
+        // Add newly arrived processes to the highest-priority queue
+        for (int i = 0; i < n; i++)
+        {
+            if (!added[i] &&
+                result.processes[i].arrival <= currentTime)
+            {
+                queues[0].push(i);
+                added[i] = true;
+            }
+        }
+
+        // Find the highest-priority non-empty queue
+        int level = -1;
+
+        for (int q = 0; q < (int)queues.size(); q++)
+        {
+            if (!queues[q].empty())
+            {
+                level = q;
+                break;
+            }
+        }
+
+        // CPU is idle
+        if (level == -1)
+        {
+            currentTime++;
+            continue;
+        }
+
+        int selected = queues[level].front();
+        queues[level].pop();
+
+        // FB-1: quantum = 1
+        // FB-2i: quantum = 2^level
+        int quantum = 1;
+
+        if (algorithmId == 7)
+            quantum = (1 << level);
+
+        int runTime = 0;
+
+        while (runTime < quantum &&
+               remaining[selected] > 0 &&
+               currentTime <= lastInstant)
+        {
+            // Check for new arrivals before executing this instant
+            for (int i = 0; i < n; i++)
+            {
+                if (!added[i] &&
+                    result.processes[i].arrival <= currentTime)
+                {
+                    queues[0].push(i);
+                    added[i] = true;
+                }
+            }
+
+            // A higher-priority queue may preempt the current process
+            bool higherPriorityWaiting = false;
+
+            for (int q = 0; q < level; q++)
+            {
+                if (!queues[q].empty())
+                {
+                    higherPriorityWaiting = true;
                     break;
                 }
             }
 
-            // The previous running process returns to the ready queue.
-            if (running != -1) {
-                ready.push_back(running);
+            if (higherPriorityWaiting)
+                break;
+
+            result.timeline[selected][currentTime] = '*';
+
+            remaining[selected]--;
+            currentTime++;
+            runTime++;
+        }
+
+        if (remaining[selected] == 0)
+        {
+            result.processes[selected].remaining = 0;
+            result.processes[selected].finish = currentTime;
+
+            result.processes[selected].turnaround =
+                currentTime - result.processes[selected].arrival;
+
+            result.processes[selected].normTurn =
+                (double)result.processes[selected].turnaround /
+                result.processes[selected].service;
+
+            finished++;
+        }
+
+   else
+   {
+    // Check whether another process is waiting
+    bool anotherProcessWaiting = false;
+
+    for (int q = 0; q < (int)queues.size(); q++)
+    {
+        if (!queues[q].empty())
+        {
+            anotherProcessWaiting = true;
+            break;
+        }
+    }
+
+    // Demote only when another process is waiting
+    int nextLevel = selectedLevel;
+
+    if (anotherProcessWaiting)
+        nextLevel++;
+
+    if (nextLevel >= (int)queues.size())
+        queues.resize(nextLevel + 1);
+
+    queues[nextLevel].push(selected);
+}
+
+    // Mark waiting periods
+    for (int i = 0; i < n; i++)
+    {
+        int start = result.processes[i].arrival;
+        int finish = result.processes[i].finish;
+
+        for (int t = start; t < finish && t <= lastInstant; t++)
+        {
+            if (result.timeline[i][t] == ' ')
+                result.timeline[i][t] = '.';
+        }
+    }
+}
+
+
+// Aging Algorithm
+void Aging(Result& result, int quantum, int lastInstant)
+{
+    int n = result.processes.size();
+    int currentTime = 0;
+
+    if (quantum <= 0)
+        quantum = 1;
+
+    while (currentTime <= lastInstant)
+    {
+        int selected = -1;
+
+        // Select the arrived process with the highest priority
+        for (int i = 0; i < n; i++)
+        {
+            if (result.processes[i].arrival <= currentTime)
+            {
+                if (selected == -1 ||
+                    result.processes[i].priority >
+                    result.processes[selected].priority)
+                {
+                    selected = i;
+                }
             }
         }
 
-        running = best;
-
-        // Execute the selected process for one quantum.
-        int runUntil = time + quantum;
-        if (runUntil > endTime) {
-            runUntil = endTime;
+        if (selected == -1)
+        {
+            currentTime++;
+            continue;
         }
 
-        while (time < runUntil) {
-            for (i = 0; i < n; i++) {
-                if (processes[i].arrival <= time && i != running) {
-                    result.timeline[i][time] = '.';
+        // Reset selected process to its original priority
+        result.processes[selected].priority =
+            result.processes[selected].service;
+
+        // Execute for one quantum
+        for (int q = 0;
+             q < quantum && currentTime <= lastInstant;
+             q++)
+        {
+            result.timeline[selected][currentTime] = '*';
+
+            // Increase waiting processes' priorities
+            for (int i = 0; i < n; i++)
+            {
+                if (i != selected &&
+                    result.processes[i].arrival <= currentTime)
+                {
+                    result.timeline[i][currentTime] = '.';
+                    result.processes[i].priority++;
                 }
             }
 
-            if (running != -1) {
-                result.timeline[running][time] = '*';
-            }
-
-            time++;
+            currentTime++;
         }
     }
 }
 
-
-// Run the selected algorithm and return its timeline and finish times.
-Result simulate(const Policy &policy, const vector<Process> &processes, int endTime) {
+// Run the selected scheduling algorithm
+Result runAlgorithm(vector<Process> processes,
+                    Algorithm algorithm,
+                    int lastInstant)
+{
     Result result;
-    int n = (int)processes.size();
-    result.timeline.resize(n, vector<char>(endTime, ' '));
-    result.finish.resize(n, -1);
+    result.processes = processes;
 
-    if (policy.id == 1 || policy.id == 2) {
-        runFCFSandRR(policy, processes, result, endTime);
-    } else if (policy.id == 3 || policy.id == 4 || policy.id == 5) {
-        runSPNSRTHRRN(policy, processes, result, endTime);
-    } else if (policy.id == 6 || policy.id == 7) {
-        runFeedback(policy, processes, result, endTime);
-    } else if (policy.id == 8) {
-    runAging(policy, processes, result, endTime);
+    switch (algorithm.id)
+    {
+        case 1:
+            result.algorithmName = "FCFS";
+            break;
+
+        case 2:
+            result.algorithmName = "RR-" + to_string(algorithm.quantum);
+            break;
+
+        case 3:
+            result.algorithmName = "SPN";
+            break;
+
+        case 4:
+            result.algorithmName = "SRT";
+            break;
+
+        case 5:
+            result.algorithmName = "HRRN";
+            break;
+
+        case 6:
+            result.algorithmName = "FB-1";
+            break;
+
+        case 7:
+            result.algorithmName = "FB-2i";
+            break;
+
+        case 8:
+            result.algorithmName = "Aging";
+            break;
     }
+
+    result.timeline.resize(
+        processes.size(),
+        vector<char>(lastInstant + 1, ' ')
+    );
+
+    switch (algorithm.id)
+    {
+        case 1:
+            FCFS(result, lastInstant);
+            break;
+
+        case 2:
+            RR(result, algorithm.quantum, lastInstant);
+            break;
+
+        case 3:
+            SPN_HRRN(result, algorithm.id, lastInstant);
+            break;
+
+        case 4:
+            SRT(result, lastInstant);
+            break;
+
+        case 5:
+            SPN_HRRN(result, algorithm.id, lastInstant);
+            break;
+
+        case 6:
+        case 7:
+            FB(result, algorithm.id, lastInstant);
+            break;
+
+        case 8:
+            Aging(result, algorithm.quantum, lastInstant);
+            break;
+    }
+
     return result;
 }
 
-// Return the name of the scheduling algorithm.
-string policyName(const Policy &policy) {
-    if (policy.id == 1) return "FCFS";
-    if (policy.id == 2) return "RR-" + to_string(policy.parameter);
-    if (policy.id == 3) return "SPN";
-    if (policy.id == 4) return "SRT";
-    if (policy.id == 5) return "HRRN";
-    if (policy.id == 6) return "FB-1";
-    if (policy.id == 7) return "FB-2i";
-    if (policy.id == 8) return "Aging";
-    return "";
-}
+// Print trace output
+void printTrace(Result result, int lastInstant)
+{
+    int n = result.processes.size();
 
-// Print the timeline when the input mode is trace.
-void printTrace(const Policy &policy, const vector<Process> &processes,
-                const Result &result, int endTime) {
-    cout << left << setw(5) << policyName(policy) << " ";
-    int time;
-    for (time = 0; time <= endTime; time++) cout << time % 10 << " ";
-    cout << "\n" << string(48, '-') << "\n";
+    cout << left << setw(6) << result.algorithmName;
 
-    int i;
-    for (i = 0; i < (int)processes.size(); i++) {
-        cout << processes[i].name << "     ";
-        for (time = 0; time < endTime; time++) {
-            cout << "|" << result.timeline[i][time];
-        }
-        cout << "| \n";
-    }
-    cout << string(48, '-') << "\n\n";
-}
+    for (int t = 0; t <= lastInstant; t++)
+        cout << t % 10 << " ";
 
-// Print a value centered inside a column of width 5.
-string centerValue(string value) {
-    if ((int)value.size() >= 5) return value.substr(0, 5);
-    int spaces = 5 - (int)value.size();
-    int leftSpaces = spaces / 2;
-    return string(leftSpaces, ' ') + value + string(spaces - leftSpaces, ' ');
-}
+    cout << endl;
 
-// Print a value aligned to the right inside a column of width 5.
-string rightValue(string value) {
-    if ((int)value.size() >= 5) return value;
-    return string(5 - (int)value.size(), ' ') + value;
-}
+    cout << string(6 + 2 * (lastInstant + 1), '-') << endl;
 
-// Print one row in the statistics table.
-void printStatsRow(string title, const vector<string> &values, string ending) {
-    cout << left << setw(11) << title << "|";
-    int i;
-    for (i = 0; i < (int)values.size(); i++) cout << values[i] << "|";
-    cout << ending << "\n";
-}
+    for (int i = 0; i < n; i++)
+    {
+        cout << left << setw(6) << result.processes[i].name;
 
-// Print process statistics when the input mode is stats.
-void printStats(const Policy &policy, const vector<Process> &processes, const Result &result) {
-    cout << policyName(policy) << "\n";
+        for (int t = 0; t <= lastInstant; t++)
+            cout << "|" << result.timeline[i][t];
 
-    vector<string> names, arrivals, services, finishes, turnarounds, normalized;
-    double totalTurnaround = 0;
-    double totalNormalized = 0;
-    int finishedCount = 0;
-    int i;
-
-    for (i = 0; i < (int)processes.size(); i++) {
-        names.push_back(centerValue(string(1, processes[i].name)));
-        arrivals.push_back(centerValue(to_string(processes[i].arrival)));
-        services.push_back(centerValue(to_string(processes[i].service)));
-
-        if (result.finish[i] != -1) {
-            int turnaround = result.finish[i] - processes[i].arrival;
-            double normalTurnaround = (double)turnaround / processes[i].service;
-            ostringstream number;
-            number << fixed << setprecision(2) << normalTurnaround;
-
-            finishes.push_back(centerValue(to_string(result.finish[i])));
-            turnarounds.push_back(centerValue(to_string(turnaround)));
-            normalized.push_back(rightValue(number.str()));
-            totalTurnaround += turnaround;
-            totalNormalized += normalTurnaround;
-            finishedCount++;
-        } else {
-            finishes.push_back(centerValue("-"));
-            turnarounds.push_back(centerValue("-"));
-            normalized.push_back(rightValue("-"));
-        }
+        cout << endl;
     }
 
+    cout << string(6 + 2 * (lastInstant + 1), '-') << endl;
+    cout << endl;
+}
+
+// Print statistics output
+void printStats(Result result)
+{
+    int n = result.processes.size();
     double meanTurnaround = 0;
-    double meanNormalized = 0;
-    if (finishedCount > 0) {
-        meanTurnaround = totalTurnaround / finishedCount;
-        meanNormalized = totalNormalized / finishedCount;
+    double meanNormTurn = 0;
+
+    cout << result.algorithmName << endl;
+
+    cout << left << setw(11) << "Process" << "|";
+
+    for (int i = 0; i < n; i++)
+        cout << "  " << result.processes[i].name << "  |";
+
+    cout << endl;
+
+    cout << left << setw(11) << "Arrival" << "|";
+
+    for (int i = 0; i < n; i++)
+        cout << right << setw(3) << result.processes[i].arrival << "  |";
+
+    cout << endl;
+
+    cout << left << setw(11) << "Service" << "|";
+
+    for (int i = 0; i < n; i++)
+        cout << right << setw(3) << result.processes[i].service << "  |";
+
+    cout << " Mean|" << endl;
+
+    cout << left << setw(11) << "Finish" << "|";
+
+    for (int i = 0; i < n; i++)
+        cout << right << setw(3) << result.processes[i].finish << "  |";
+
+    cout << "-----|" << endl;
+
+    cout << left << setw(11) << "Turnaround" << "|";
+
+    for (int i = 0; i < n; i++)
+    {
+        cout << right << setw(3)
+             << result.processes[i].turnaround << "  |";
+
+        meanTurnaround += result.processes[i].turnaround;
     }
 
-    ostringstream firstMean, secondMean;
-    firstMean << fixed << setprecision(2) << meanTurnaround;
-    secondMean << fixed << setprecision(2) << meanNormalized;
+    cout << right << setw(5) << fixed << setprecision(2)
+         << meanTurnaround / n << "|" << endl;
 
-    printStatsRow("Process", names, "");
-    printStatsRow("Arrival", arrivals, "");
-    printStatsRow("Service", services, " Mean|");
-    printStatsRow("Finish", finishes, "-----|");
-    printStatsRow("Turnaround", turnarounds, rightValue(firstMean.str()) + "|");
-    printStatsRow("NormTurn", normalized, rightValue(secondMean.str()) + "|");
-    cout << "\n";
+    cout << left << setw(11) << "NormTurn" << "|";
+
+    for (int i = 0; i < n; i++)
+    {
+        cout << right << setw(5) << fixed << setprecision(2)
+             << result.processes[i].normTurn << "|";
+
+        meanNormTurn += result.processes[i].normTurn;
+    }
+
+    cout << right << setw(5) << fixed << setprecision(2)
+         << meanNormTurn / n << "|" << endl;
+
+    cout << endl;
 }
 
-int main() {
+int main()
+{
     string mode;
-    string policyLine;
-    getline(cin, mode);
-    getline(cin, policyLine);
-    mode = trim(mode);
+    string algorithmLine;
 
-    // Read the list of requested scheduling algorithms.
-    vector<Policy> policies;
-    stringstream policyStream(policyLine);
-    string item;
-    while (getline(policyStream, item, ',')) {
-        item = trim(item);
-        if (item.empty()) continue;
+    int lastInstant;
+    int n;
 
-        stringstream itemStream(item);
-        string idText, parameterText;
-        getline(itemStream, idText, '-');
-        int id = stoi(trim(idText));
-        int parameter = 1;
-        if (getline(itemStream, parameterText, '-')) parameter = stoi(trim(parameterText));
+    cin >> mode;
+    cin >> algorithmLine;
+    cin >> lastInstant;
+    cin >> n;
 
-        Policy policy;
-        policy.id = id;
-        policy.parameter = parameter;
-        policies.push_back(policy);
-    }
+    cin.ignore();
 
-    // Read the simulation end time and number of processes.
-    int endTime, processCount;
-    cin >> endTime >> processCount;
+    vector<Algorithm> algorithms = readAlgorithms(algorithmLine);
 
-    // Read each process: name, arrival time, service time / priority.
-    vector<Process> processes(processCount);
-    int i;
-    for (i = 0; i < processCount; i++) {
-        string line;
-        cin >> line;
-        stringstream processStream(line);
-        string name, arrival, service;
-        getline(processStream, name, ',');
-        getline(processStream, arrival, ',');
-        getline(processStream, service, ',');
+    vector<Process> processes = readProcesses(n);
 
-        processes[i].name = trim(name)[0];
-        processes[i].arrival = stoi(trim(arrival));
-        processes[i].service = stoi(trim(service));
-        processes[i].priority = processes[i].service;
-    }
+    for (size_t i = 0; i < algorithms.size(); i++)
+    {
+        Result result = runAlgorithm(
+            processes,
+            algorithms[i],
+            lastInstant
+        );
 
-    // Run and print every requested scheduling algorithm.
-    for (i = 0; i < (int)policies.size(); i++) {
-        Result result = simulate(policies[i], processes, endTime);
-        if (mode == "trace") {
-            printTrace(policies[i], processes, result, endTime);
-        } else {
-            printStats(policies[i], processes, result);
-        }
+        if (mode == "trace")
+            printTrace(result, lastInstant);
+        else
+            printStats(result);
     }
 
     return 0;
