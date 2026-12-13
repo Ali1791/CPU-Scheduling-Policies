@@ -1,4 +1,5 @@
-
+#include <queue>
+#include <vector>
 #include <iostream>
 #include <vector>
 #include <string>
@@ -9,7 +10,6 @@
 
 using namespace std;
 
-// Store information about each process
 struct Process
 {
     char name;
@@ -23,14 +23,12 @@ struct Process
     double normTurn;
 };
 
-// Store algorithm number and its quantum
 struct Algorithm
 {
     int id;
     int quantum;
 };
 
-// Store the result of one scheduling algorithm
 struct Result
 {
     string algorithmName;
@@ -38,7 +36,6 @@ struct Result
     vector<Process> processes;
 };
 
-// Read the algorithms from the input
 vector<Algorithm> readAlgorithms(string line)
 {
     vector<Algorithm> algorithms;
@@ -65,7 +62,6 @@ vector<Algorithm> readAlgorithms(string line)
     return algorithms;
 }
 
-// Read all processes
 vector<Process> readProcesses(int n)
 {
     vector<Process> processes;
@@ -100,7 +96,6 @@ vector<Process> readProcesses(int n)
     return processes;
 }
 
-// FCFS Algorithm
 void FCFS(Result& result, int lastInstant)
 {
     int n = result.processes.size();
@@ -174,7 +169,6 @@ void FCFS(Result& result, int lastInstant)
     }
 }
 
-// Round Robin Algorithm
 void RR(Result& result, int quantum, int lastInstant)
 {
     int n = result.processes.size();
@@ -260,7 +254,6 @@ void RR(Result& result, int quantum, int lastInstant)
     }
 }
 
-// SPN and HRRN Algorithms
 void SPN_HRRN(Result& result, int algorithmId, int lastInstant)
 {
     int n = result.processes.size();
@@ -346,7 +339,6 @@ void SPN_HRRN(Result& result, int algorithmId, int lastInstant)
     }
 }
 
-// SRT Algorithm
 void SRT(Result& result, int lastInstant)
 {
     int n = result.processes.size();
@@ -410,26 +402,33 @@ void SRT(Result& result, int lastInstant)
     }
 }
 
-// Feedback Algorithms: FB-1 and FB-2i
 
 void FB(Result& result, int algorithmId, int lastInstant)
 {
     int n = result.processes.size();
+
     int currentTime = 0;
     int finished = 0;
 
-    // Each level has its own FIFO queue
-    vector<queue<int>> queues(lastInstant + 2);
-
-    vector<int> remaining(n);
-    vector<bool> added(n, false);
+    int totalService = 0;
 
     for (int i = 0; i < n; i++)
-        remaining[i] = result.processes[i].service;
+    {
+        totalService += result.processes[i].service;
+        result.processes[i].remaining =
+            result.processes[i].service;
+    }
+
+    vector<queue<int>> queues(totalService + 2);
+
+    vector<bool> added(n, false);
+    vector<int> level(n, 0);
+    vector<int> quantumLeft(n, 0);
+
+    int currentProcess = -1;
 
     while (finished < n)
     {
-        // Add newly arrived processes to the highest-priority queue
         for (int i = 0; i < n; i++)
         {
             if (!added[i] &&
@@ -440,116 +439,97 @@ void FB(Result& result, int algorithmId, int lastInstant)
             }
         }
 
-        // Find the highest-priority non-empty queue
-        int level = -1;
+        int highestQueue = -1;
 
         for (int q = 0; q < (int)queues.size(); q++)
         {
             if (!queues[q].empty())
             {
-                level = q;
+                highestQueue = q;
                 break;
             }
         }
 
-        // CPU is idle
-        if (level == -1)
+        if (currentProcess != -1 &&
+            quantumLeft[currentProcess] == 0 &&
+            highestQueue != -1 &&
+            highestQueue <= level[currentProcess])
         {
-            currentTime++;
-            continue;
+            queues[level[currentProcess]].push(currentProcess);
+            currentProcess = -1;
         }
 
-        int selected = queues[level].front();
-        queues[level].pop();
-
-        // FB-1: quantum = 1
-        // FB-2i: quantum = 2^level
-        int quantum = 1;
-
-        if (algorithmId == 7)
-            quantum = (1 << level);
-
-        int runTime = 0;
-
-        while (runTime < quantum &&
-               remaining[selected] > 0 &&
-               currentTime <= lastInstant)
+        if (currentProcess == -1)
         {
-            // Check for new arrivals before executing this instant
-            for (int i = 0; i < n; i++)
+            if (highestQueue == -1)
             {
-                if (!added[i] &&
-                    result.processes[i].arrival <= currentTime)
-                {
-                    queues[0].push(i);
-                    added[i] = true;
-                }
+                currentTime++;
+                continue;
             }
 
-            // A higher-priority queue may preempt the current process
-            bool higherPriorityWaiting = false;
+            currentProcess = queues[highestQueue].front();
+            queues[highestQueue].pop();
+        }
 
-            for (int q = 0; q < level; q++)
+        if (quantumLeft[currentProcess] == 0)
+        {
+            if (algorithmId == 6)
+                quantumLeft[currentProcess] = 1;
+            else
+                quantumLeft[currentProcess] =
+                    (1 << level[currentProcess]);
+        }
+
+        result.timeline[currentProcess][currentTime] = '*';
+
+        result.processes[currentProcess].remaining--;
+
+        quantumLeft[currentProcess]--;
+
+        currentTime++;
+
+        if (result.processes[currentProcess].remaining == 0)
+        {
+            result.processes[currentProcess].finish = currentTime;
+
+            result.processes[currentProcess].turnaround =
+                currentTime -
+                result.processes[currentProcess].arrival;
+
+            result.processes[currentProcess].normTurn =
+                (double)result.processes[currentProcess].turnaround /
+                result.processes[currentProcess].service;
+
+            finished++;
+
+            currentProcess = -1;
+        }
+
+        else if (quantumLeft[currentProcess] == 0)
+        {
+            bool anotherWaiting = false;
+
+            for (int q = 0; q < (int)queues.size(); q++)
             {
                 if (!queues[q].empty())
                 {
-                    higherPriorityWaiting = true;
+                    anotherWaiting = true;
                     break;
                 }
             }
 
-            if (higherPriorityWaiting)
-                break;
+            if (anotherWaiting)
+            {
+                level[currentProcess]++;
 
-            result.timeline[selected][currentTime] = '*';
+                queues[level[currentProcess]].push(currentProcess);
 
-            remaining[selected]--;
-            currentTime++;
-            runTime++;
-        }
+                currentProcess = -1;
+            }
 
-        if (remaining[selected] == 0)
-        {
-            result.processes[selected].remaining = 0;
-            result.processes[selected].finish = currentTime;
-
-            result.processes[selected].turnaround =
-                currentTime - result.processes[selected].arrival;
-
-            result.processes[selected].normTurn =
-                (double)result.processes[selected].turnaround /
-                result.processes[selected].service;
-
-            finished++;
-        }
-
-   else
-   {
-    // Check whether another process is waiting
-    bool anotherProcessWaiting = false;
-
-    for (int q = 0; q < (int)queues.size(); q++)
-    {
-        if (!queues[q].empty())
-        {
-            anotherProcessWaiting = true;
-            break;
         }
     }
 
-    // Demote only when another process is waiting
-    int nextLevel = selectedLevel;
-
-    if (anotherProcessWaiting)
-        nextLevel++;
-
-    if (nextLevel >= (int)queues.size())
-        queues.resize(nextLevel + 1);
-
-    queues[nextLevel].push(selected);
-}
-
-    // Mark waiting periods
     for (int i = 0; i < n; i++)
     {
         int start = result.processes[i].arrival;
@@ -558,13 +538,14 @@ void FB(Result& result, int algorithmId, int lastInstant)
         for (int t = start; t < finish && t <= lastInstant; t++)
         {
             if (result.timeline[i][t] == ' ')
+            {
                 result.timeline[i][t] = '.';
+            }
         }
     }
 }
 
 
-// Aging Algorithm
 void Aging(Result& result, int quantum, int lastInstant)
 {
     int n = result.processes.size();
@@ -573,58 +554,81 @@ void Aging(Result& result, int quantum, int lastInstant)
     if (quantum <= 0)
         quantum = 1;
 
-    while (currentTime <= lastInstant)
-    {
-        int selected = -1;
+    vector<int> ready;
+    vector<bool> added(n, false);
 
-        // Select the arrived process with the highest priority
+    int previous = -1;
+
+    while (currentTime < lastInstant)
+    {
+        if (previous != -1)
+        {
+            result.processes[previous].priority =
+                result.processes[previous].service;
+
+            ready.push_back(previous);
+        }
+
         for (int i = 0; i < n; i++)
         {
-            if (result.processes[i].arrival <= currentTime)
+            if (!added[i] &&
+                result.processes[i].arrival <= currentTime)
             {
-                if (selected == -1 ||
-                    result.processes[i].priority >
-                    result.processes[selected].priority)
-                {
-                    selected = i;
-                }
+                ready.push_back(i);
+                added[i] = true;
             }
         }
 
-        if (selected == -1)
+        for (int i : ready)
+        {
+            if (i != previous)
+                result.processes[i].priority++;
+        }
+
+        int selectedPosition = -1;
+
+        for (int i = 0; i < (int)ready.size(); i++)
+        {
+            int p = ready[i];
+
+            if (selectedPosition == -1 ||
+                result.processes[p].priority >
+                result.processes[ready[selectedPosition]].priority)
+            {
+                selectedPosition = i;
+            }
+        }
+
+        if (selectedPosition == -1)
         {
             currentTime++;
+            previous = -1;
             continue;
         }
 
-        // Reset selected process to its original priority
-        result.processes[selected].priority =
-            result.processes[selected].service;
+        int selected = ready[selectedPosition];
 
-        // Execute for one quantum
+        ready.erase(ready.begin() + selectedPosition);
+
         for (int q = 0;
-             q < quantum && currentTime <= lastInstant;
+             q < quantum && currentTime < lastInstant;
              q++)
         {
             result.timeline[selected][currentTime] = '*';
 
-            // Increase waiting processes' priorities
-            for (int i = 0; i < n; i++)
+            for (int i : ready)
             {
-                if (i != selected &&
-                    result.processes[i].arrival <= currentTime)
-                {
-                    result.timeline[i][currentTime] = '.';
-                    result.processes[i].priority++;
-                }
+                result.timeline[i][currentTime] = '.';
             }
 
             currentTime++;
         }
+
+        previous = selected;
     }
 }
 
-// Run the selected scheduling algorithm
+
 Result runAlgorithm(vector<Process> processes,
                     Algorithm algorithm,
                     int lastInstant)
@@ -707,7 +711,6 @@ Result runAlgorithm(vector<Process> processes,
     return result;
 }
 
-// Print trace output
 void printTrace(Result result, int lastInstant)
 {
     int n = result.processes.size();
@@ -735,7 +738,6 @@ void printTrace(Result result, int lastInstant)
     cout << endl;
 }
 
-// Print statistics output
 void printStats(Result result)
 {
     int n = result.processes.size();
