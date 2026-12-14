@@ -58,7 +58,6 @@ vector<Algorithm> readAlgorithms(string line)
 
         algorithms.push_back(a);
     }
-
     return algorithms;
 }
 
@@ -92,7 +91,6 @@ vector<Process> readProcesses(int n)
 
         processes.push_back(p);
     }
-
     return processes;
 }
 
@@ -109,8 +107,7 @@ void FCFS(Result& result, int lastInstant)
     {
         for (int i = 0; i < n; i++)
         {
-            if (added[i] == false &&
-                result.processes[i].arrival <= currentTime)
+            if (added[i] == false && result.processes[i].arrival <= currentTime)
             {
                 ready.push(i);
                 added[i] = true;
@@ -134,10 +131,7 @@ void FCFS(Result& result, int lastInstant)
 
             for (int i = 0; i < n; i++)
             {
-                if (i != selected &&
-                    added[i] &&
-                    result.processes[i].arrival <= t &&
-                    result.processes[i].finish == 0)
+                if (i != selected && added[i] && result.processes[i].arrival <= t && result.processes[i].finish == 0)
                 {
                     result.timeline[i][t] = '.';
                 }
@@ -156,13 +150,8 @@ void FCFS(Result& result, int lastInstant)
 
         result.processes[selected].finish = finish;
         result.processes[selected].remaining = 0;
-
-        result.processes[selected].turnaround =
-            finish - result.processes[selected].arrival;
-
-        result.processes[selected].normTurn =
-            (double)result.processes[selected].turnaround /
-            result.processes[selected].service;
+        result.processes[selected].turnaround =finish - result.processes[selected].arrival;
+        result.processes[selected].normTurn =(double)result.processes[selected].turnaround /result.processes[selected].service;
 
         finished++;
         currentTime = finish;
@@ -182,8 +171,7 @@ void RR(Result& result, int quantum, int lastInstant)
     {
         for (int i = 0; i < n; i++)
         {
-            if (added[i] == false &&
-                result.processes[i].arrival <= currentTime)
+            if (added[i] == false && result.processes[i].arrival <= currentTime)
             {
                 ready.push(i);
                 added[i] = true;
@@ -202,8 +190,9 @@ void RR(Result& result, int quantum, int lastInstant)
         int runTime = quantum;
 
         if (result.processes[selected].remaining < quantum)
+        {
             runTime = result.processes[selected].remaining;
-
+        }
         for (int t = currentTime; t < currentTime + runTime; t++)
         {
             if (t <= lastInstant)
@@ -211,19 +200,18 @@ void RR(Result& result, int quantum, int lastInstant)
 
             for (int i = 0; i < n; i++)
             {
-                if (i != selected &&
-                    added[i] &&
-                    result.processes[i].remaining > 0)
+                if (i != selected && added[i] && result.processes[i].remaining > 0)
                 {
                     if (t <= lastInstant)
+                    {
                         result.timeline[i][t] = '.';
+                    }
                 }
             }
 
             for (int i = 0; i < n; i++)
             {
-                if (added[i] == false &&
-                    result.processes[i].arrival <= t + 1)
+                if (added[i] == false && result.processes[i].arrival <= t + 1)
                 {
                     ready.push(i);
                     added[i] = true;
@@ -237,13 +225,8 @@ void RR(Result& result, int quantum, int lastInstant)
         if (result.processes[selected].remaining == 0)
         {
             result.processes[selected].finish = currentTime;
-
-            result.processes[selected].turnaround =
-                currentTime - result.processes[selected].arrival;
-
-            result.processes[selected].normTurn =
-                (double)result.processes[selected].turnaround /
-                result.processes[selected].service;
+            result.processes[selected].turnaround =currentTime - result.processes[selected].arrival;
+            result.processes[selected].normTurn =(double)result.processes[selected].turnaround /result.processes[selected].service;
 
             finished++;
         }
@@ -263,42 +246,29 @@ void SPN_HRRN(Result& result, int algorithmId, int lastInstant)
     while (finished < n)
     {
         int selected = -1;
-
         for (int i = 0; i < n; i++)
         {
-            if (result.processes[i].arrival <= currentTime &&
-                result.processes[i].remaining > 0)
+            if (result.processes[i].arrival <= currentTime && result.processes[i].remaining > 0)
             {
                 if (selected == -1)
                 {
                     selected = i;
                 }
-                else if (algorithmId == 3 &&
-                         result.processes[i].service <
-                         result.processes[selected].service)
+                else if (algorithmId == 3 && result.processes[i].service < result.processes[selected].service)
                 {
                     selected = i;
                 }
                 else if (algorithmId == 5)
                 {
-                    double ratio1 =
-                        (double)(currentTime -
-                        result.processes[i].arrival +
-                        result.processes[i].service) /
-                        result.processes[i].service;
-
-                    double ratio2 =
-                        (double)(currentTime -
-                        result.processes[selected].arrival +
-                        result.processes[selected].service) /
-                        result.processes[selected].service;
-
+                    double ratio1 =(double)(currentTime -result.processes[i].arrival +result.processes[i].service) /result.processes[i].service;
+                    double ratio2 =(double)(currentTime -result.processes[selected].arrival +result.processes[selected].service) /result.processes[selected].service;
                     if (ratio1 > ratio2)
+                    {    
                         selected = i;
+                    }    
                 }
             }
         }
-
         if (selected == -1)
         {
             currentTime++;
@@ -306,17 +276,13 @@ void SPN_HRRN(Result& result, int algorithmId, int lastInstant)
         }
 
         int runTime = result.processes[selected].remaining;
-
-        for (int t = currentTime;
-             t < currentTime + runTime && t <= lastInstant; t++)
+        for (int t = currentTime;t < currentTime + runTime && t <= lastInstant; t++)
         {
             result.timeline[selected][t] = '*';
 
             for (int i = 0; i < n; i++)
             {
-                if (i != selected &&
-                    result.processes[i].arrival <= t &&
-                    result.processes[i].remaining > 0)
+                if (i != selected && result.processes[i].arrival <= t && result.processes[i].remaining > 0)
                 {
                     result.timeline[i][t] = '.';
                 }
@@ -327,13 +293,8 @@ void SPN_HRRN(Result& result, int algorithmId, int lastInstant)
 
         result.processes[selected].remaining = 0;
         result.processes[selected].finish = currentTime;
-
-        result.processes[selected].turnaround =
-            currentTime - result.processes[selected].arrival;
-
-        result.processes[selected].normTurn =
-            (double)result.processes[selected].turnaround /
-            result.processes[selected].service;
+        result.processes[selected].turnaround =currentTime - result.processes[selected].arrival;
+        result.processes[selected].normTurn =(double)result.processes[selected].turnaround /result.processes[selected].service;
 
         finished++;
     }
@@ -351,12 +312,9 @@ void SRT(Result& result, int lastInstant)
 
         for (int i = 0; i < n; i++)
         {
-            if (result.processes[i].arrival <= currentTime &&
-                result.processes[i].remaining > 0)
+            if (result.processes[i].arrival <= currentTime &&result.processes[i].remaining > 0)
             {
-                if (selected == -1 ||
-                    result.processes[i].remaining <
-                    result.processes[selected].remaining)
+                if (selected == -1 ||result.processes[i].remaining < result.processes[selected].remaining)
                 {
                     selected = i;
                 }
@@ -370,16 +328,18 @@ void SRT(Result& result, int lastInstant)
         }
 
         if (currentTime <= lastInstant)
-            result.timeline[selected][currentTime] = '*';
+            {
+                result.timeline[selected][currentTime] = '*';
+            }
 
         for (int i = 0; i < n; i++)
         {
-            if (i != selected &&
-                result.processes[i].arrival <= currentTime &&
-                result.processes[i].remaining > 0)
+            if (i != selected && result.processes[i].arrival <= currentTime && result.processes[i].remaining > 0)
             {
                 if (currentTime <= lastInstant)
+                {  
                     result.timeline[i][currentTime] = '.';
+                }
             }
         }
 
@@ -389,19 +349,13 @@ void SRT(Result& result, int lastInstant)
         if (result.processes[selected].remaining == 0)
         {
             result.processes[selected].finish = currentTime;
-
-            result.processes[selected].turnaround =
-                currentTime - result.processes[selected].arrival;
-
-            result.processes[selected].normTurn =
-                (double)result.processes[selected].turnaround /
-                result.processes[selected].service;
+            result.processes[selected].turnaround =currentTime - result.processes[selected].arrival;
+            result.processes[selected].normTurn =(double)result.processes[selected].turnaround /result.processes[selected].service;
 
             finished++;
         }
     }
 }
-
 
 void FB(Result& result, int algorithmId, int lastInstant)
 {
@@ -415,8 +369,7 @@ void FB(Result& result, int algorithmId, int lastInstant)
     for (int i = 0; i < n; i++)
     {
         totalService += result.processes[i].service;
-        result.processes[i].remaining =
-            result.processes[i].service;
+        result.processes[i].remaining =result.processes[i].service;
     }
 
     vector<queue<int>> queues(totalService + 2);
@@ -431,8 +384,7 @@ void FB(Result& result, int algorithmId, int lastInstant)
     {
         for (int i = 0; i < n; i++)
         {
-            if (!added[i] &&
-                result.processes[i].arrival <= currentTime)
+            if (!added[i] && result.processes[i].arrival <= currentTime)
             {
                 queues[0].push(i);
                 added[i] = true;
@@ -450,10 +402,7 @@ void FB(Result& result, int algorithmId, int lastInstant)
             }
         }
 
-        if (currentProcess != -1 &&
-            quantumLeft[currentProcess] == 0 &&
-            highestQueue != -1 &&
-            highestQueue <= level[currentProcess])
+        if (currentProcess != -1 &&quantumLeft[currentProcess] == 0 && highestQueue != -1 && highestQueue <= level[currentProcess])
         {
             queues[level[currentProcess]].push(currentProcess);
             currentProcess = -1;
@@ -474,41 +423,33 @@ void FB(Result& result, int algorithmId, int lastInstant)
         if (quantumLeft[currentProcess] == 0)
         {
             if (algorithmId == 6)
+            {
                 quantumLeft[currentProcess] = 1;
+            }    
             else
-                quantumLeft[currentProcess] =
-                    (1 << level[currentProcess]);
+            {
+                quantumLeft[currentProcess] =(1 << level[currentProcess]);
+            }    
         }
 
         result.timeline[currentProcess][currentTime] = '*';
-
         result.processes[currentProcess].remaining--;
-
         quantumLeft[currentProcess]--;
-
         currentTime++;
 
         if (result.processes[currentProcess].remaining == 0)
         {
             result.processes[currentProcess].finish = currentTime;
-
-            result.processes[currentProcess].turnaround =
-                currentTime -
-                result.processes[currentProcess].arrival;
-
-            result.processes[currentProcess].normTurn =
-                (double)result.processes[currentProcess].turnaround /
-                result.processes[currentProcess].service;
+            result.processes[currentProcess].turnaround =currentTime -result.processes[currentProcess].arrival;
+            result.processes[currentProcess].normTurn =(double)result.processes[currentProcess].turnaround /result.processes[currentProcess].service;
 
             finished++;
-
             currentProcess = -1;
         }
 
         else if (quantumLeft[currentProcess] == 0)
         {
             bool anotherWaiting = false;
-
             for (int q = 0; q < (int)queues.size(); q++)
             {
                 if (!queues[q].empty())
@@ -517,16 +458,12 @@ void FB(Result& result, int algorithmId, int lastInstant)
                     break;
                 }
             }
-
             if (anotherWaiting)
             {
                 level[currentProcess]++;
-
                 queues[level[currentProcess]].push(currentProcess);
-
                 currentProcess = -1;
             }
-
         }
     }
 
@@ -544,8 +481,6 @@ void FB(Result& result, int algorithmId, int lastInstant)
         }
     }
 }
-
-
 void Aging(Result& result, int quantum, int lastInstant)
 {
     int n = result.processes.size();
@@ -563,16 +498,13 @@ void Aging(Result& result, int quantum, int lastInstant)
     {
         if (previous != -1)
         {
-            result.processes[previous].priority =
-                result.processes[previous].service;
-
+            result.processes[previous].priority =result.processes[previous].service;
             ready.push_back(previous);
         }
 
         for (int i = 0; i < n; i++)
         {
-            if (!added[i] &&
-                result.processes[i].arrival <= currentTime)
+            if (!added[i] &&result.processes[i].arrival <= currentTime)
             {
                 ready.push_back(i);
                 added[i] = true;
@@ -582,23 +514,21 @@ void Aging(Result& result, int quantum, int lastInstant)
         for (int i : ready)
         {
             if (i != previous)
+            {   
                 result.processes[i].priority++;
+            }    
         }
 
         int selectedPosition = -1;
-
         for (int i = 0; i < (int)ready.size(); i++)
         {
             int p = ready[i];
 
-            if (selectedPosition == -1 ||
-                result.processes[p].priority >
-                result.processes[ready[selectedPosition]].priority)
+            if (selectedPosition == -1 ||result.processes[p].priority >result.processes[ready[selectedPosition]].priority)
             {
                 selectedPosition = i;
             }
         }
-
         if (selectedPosition == -1)
         {
             currentTime++;
@@ -607,31 +537,22 @@ void Aging(Result& result, int quantum, int lastInstant)
         }
 
         int selected = ready[selectedPosition];
-
         ready.erase(ready.begin() + selectedPosition);
-
-        for (int q = 0;
-             q < quantum && currentTime < lastInstant;
-             q++)
+        for (int q = 0;q < quantum && currentTime < lastInstant;q++)
         {
             result.timeline[selected][currentTime] = '*';
-
             for (int i : ready)
             {
                 result.timeline[i][currentTime] = '.';
             }
-
             currentTime++;
         }
-
         previous = selected;
     }
 }
 
 
-Result runAlgorithm(vector<Process> processes,
-                    Algorithm algorithm,
-                    int lastInstant)
+Result runAlgorithm(vector<Process> processes,Algorithm algorithm,int lastInstant)
 {
     Result result;
     result.processes = processes;
@@ -671,11 +592,7 @@ Result runAlgorithm(vector<Process> processes,
             break;
     }
 
-    result.timeline.resize(
-        processes.size(),
-        vector<char>(lastInstant + 1, ' ')
-    );
-
+result.timeline.resize(processes.size(),vector<char>(lastInstant + 1, ' '));
     switch (algorithm.id)
     {
         case 1:
@@ -778,28 +695,20 @@ void printStats(Result result)
 
     for (int i = 0; i < n; i++)
     {
-        cout << right << setw(3)
-             << result.processes[i].turnaround << "  |";
+        cout << right << setw(3)<< result.processes[i].turnaround << "  |";
 
         meanTurnaround += result.processes[i].turnaround;
     }
 
-    cout << right << setw(5) << fixed << setprecision(2)
-         << meanTurnaround / n << "|" << endl;
-
+    cout << right << setw(5) << fixed << setprecision(2)<< meanTurnaround / n << "|" << endl;
     cout << left << setw(11) << "NormTurn" << "|";
 
     for (int i = 0; i < n; i++)
     {
-        cout << right << setw(5) << fixed << setprecision(2)
-             << result.processes[i].normTurn << "|";
-
+        cout << right << setw(5) << fixed << setprecision(2)<< result.processes[i].normTurn << "|";
         meanNormTurn += result.processes[i].normTurn;
     }
-
-    cout << right << setw(5) << fixed << setprecision(2)
-         << meanNormTurn / n << "|" << endl;
-
+    cout << right << setw(5) << fixed << setprecision(2)<< meanNormTurn / n << "|" << endl;
     cout << endl;
 }
 
